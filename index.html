@@ -1,0 +1,937 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Letter Lift</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #FAF7F2;
+      --board: #FFFFFF;
+      --text: #242337;
+      --primary: #493A87;
+      --selection: #EEE9FA;
+      --correct: #005A70;
+      --wrong: #913552;
+      --muted: #655F73;
+      --line: #DDD5E1;
+      font-family: system-ui, sans-serif;
+      color: var(--text);
+      background: var(--paper);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    button { font: inherit; }
+    button:not(:disabled) { cursor: pointer; }
+    :focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 3px;
+    }
+
+    .shell {
+      width: min(100% - 2rem, 54rem);
+      margin-inline: auto;
+      padding-block: clamp(1.5rem, 6vw, 4rem);
+    }
+
+    .masthead {
+      display: flex;
+      align-items: center;
+      gap: .7rem;
+      margin: 0;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--line);
+      font-size: 1.25rem;
+      font-weight: 750;
+      letter-spacing: -.035em;
+    }
+
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 1.8rem;
+      height: 1.8rem;
+      border-radius: .35rem;
+      background: var(--primary);
+      color: var(--board);
+      font-size: 1rem;
+    }
+
+    .status-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: .25rem 1rem;
+      margin-top: 1rem;
+      font-size: .875rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status-line p { margin: 0; }
+    #puzzle-count { color: var(--primary); font-weight: 750; }
+    .status-totals { display: flex; gap: .5rem 1rem; color: var(--muted); }
+
+    .sentence {
+      margin: clamp(1.75rem, 5vw, 3.25rem) 0;
+      font: 400 clamp(1.8rem, 5vw, 3.35rem)/1.19 Georgia, serif;
+      letter-spacing: -.025em;
+      overflow-wrap: break-word;
+    }
+
+    .blank {
+      display: inline-block;
+      color: var(--primary);
+      border-bottom: .045em solid currentColor;
+      line-height: 1;
+      padding: 0 .09em .09em;
+    }
+
+    .blank.unfilled {
+      width: 2.3em;
+      border-color: #9081AF;
+    }
+
+    .blank.complete { color: var(--correct); border-color: transparent; }
+    .moved { text-decoration: underline; text-underline-offset: .18em; }
+
+    .boards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: .875rem;
+    }
+
+    .board {
+      min-width: 0;
+      padding: 1rem .75rem 1.25rem;
+      background: var(--board);
+      border: 1px solid var(--line);
+      border-radius: .85rem;
+      text-align: center;
+    }
+
+    .board h2 {
+      margin: 0 0 .75rem;
+      color: var(--muted);
+      font-size: .875rem;
+      font-weight: 650;
+    }
+
+    .word-board {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 3rem;
+    }
+
+    #left-board { gap: .3rem; }
+
+    .tile, .gap, .right-letter, .flight {
+      display: grid;
+      flex: 0 0 auto;
+      place-items: center;
+      height: 3rem;
+      font-size: 1.3rem;
+      font-weight: 700;
+    }
+
+    .tile, .gap {
+      width: 2.75rem;
+      color: var(--text);
+      background: var(--board);
+      border: 1px solid var(--line);
+      border-radius: .5rem;
+    }
+
+    .right-letter { width: 1.65rem; }
+
+    .gap:not([aria-pressed="true"]):not(.solution) {
+      color: var(--primary);
+      border-color: transparent;
+      background: transparent;
+    }
+
+    .gap[aria-hidden="true"] {
+      visibility: hidden;
+      width: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    .gap-icon {
+      display: grid;
+      place-items: center;
+      width: 1.55rem;
+      height: 1.55rem;
+      border: 1px dashed #9588B6;
+      border-radius: .4rem;
+      background: var(--selection);
+      font-size: 1rem;
+      font-weight: 500;
+      line-height: 1;
+    }
+
+    .tile:enabled:hover, .gap:enabled:hover {
+      background: var(--selection);
+      border-color: var(--primary);
+    }
+
+    .tile[aria-pressed="true"], .gap[aria-pressed="true"] {
+      background: var(--selection);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .tile.hint { color: var(--primary); }
+    .tile.solution, .gap.solution {
+      color: var(--correct);
+      border-color: currentColor;
+    }
+
+    .tile.solution { background: var(--board); }
+    .tile:disabled, .gap:disabled { opacity: 1; }
+    .gap.flying span { visibility: hidden; }
+
+    .feedback {
+      min-height: 3.25rem;
+      margin: .9rem 0;
+      font-size: .925rem;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    .feedback.error, .feedback .error { color: var(--wrong); }
+    .feedback .solved { color: var(--correct); }
+    .feedback p { margin: 0; }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .55rem;
+    }
+
+    .action {
+      min-height: 2.75rem;
+      padding: .55rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .5rem;
+      color: var(--primary);
+      background: var(--board);
+      font-size: .925rem;
+      font-weight: 700;
+    }
+
+    .action:enabled:hover { border-color: var(--primary); background: var(--selection); }
+    .action:disabled { color: var(--muted); background: transparent; }
+    .primary, .primary:enabled:hover {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: var(--board);
+    }
+    .primary:enabled:hover { background: #382C68; }
+    #submit, #advance { margin-inline-start: auto; }
+
+    .flight {
+      position: fixed;
+      z-index: 1;
+      pointer-events: none;
+      color: var(--correct);
+      background: var(--board);
+      border: 1px solid currentColor;
+      border-radius: .5rem;
+    }
+
+    dialog {
+      max-width: min(26rem, 100% - 2rem);
+      padding: 1.25rem;
+      border: 1px solid var(--line);
+      border-radius: .85rem;
+      background: var(--board);
+      color: var(--text);
+    }
+
+    dialog::backdrop { background: rgb(36 35 55 / .45); }
+    dialog h2 { margin: 0 0 1rem; font-size: 1.15rem; }
+    dialog .actions { justify-content: flex-end; }
+
+    .results-heading {
+      margin: 1.6rem 0 1rem;
+      font: 400 clamp(2rem, 6vw, 3.35rem)/1.1 Georgia, serif;
+      letter-spacing: -.03em;
+    }
+
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: .5rem;
+      margin: 0;
+    }
+
+    .summary p {
+      margin: 0;
+      padding: .6rem .75rem;
+      border-inline-start: 2px solid var(--line);
+      font-size: .875rem;
+      color: var(--muted);
+    }
+
+    .summary strong {
+      display: block;
+      color: var(--text);
+      font-size: 1.35rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #new-best { margin: .75rem 0 0; color: var(--primary); font-weight: 700; }
+
+    .detail {
+      overflow-x: auto;
+      margin: 1.2rem 0;
+      background: var(--board);
+      border: 1px solid var(--line);
+      border-radius: .85rem;
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+    th, td {
+      padding: .65rem .7rem;
+      text-align: start;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    thead { color: var(--primary); background: var(--selection); }
+    tbody td, tbody th { border-top: 1px solid var(--line); }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    @media (width < 640px) {
+      .boards { grid-template-columns: 1fr; }
+      .summary { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .flight { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <h1 class="masthead"><span class="brand-mark" aria-hidden="true">↗</span>Letter Lift</h1>
+
+    <section id="game" aria-label="Puzzle">
+      <div class="status-line">
+        <p id="puzzle-count"></p>
+        <div class="status-totals" id="totals" hidden>
+          <p id="score"></p>
+          <p id="tries-left"></p>
+        </div>
+      </div>
+
+      <p class="sentence" id="sentence"></p>
+
+      <div class="boards">
+        <section class="board" aria-labelledby="take-label">
+          <h2 id="take-label">Take from</h2>
+          <div class="word-board" id="left-board"></div>
+        </section>
+        <section class="board" aria-labelledby="insert-label">
+          <h2 id="insert-label">Insert into</h2>
+          <div class="word-board" id="right-board"></div>
+        </section>
+      </div>
+
+      <div class="feedback" id="feedback"></div>
+
+      <div class="actions">
+        <button class="action" type="button" id="skip-practice">Skip practice</button>
+        <button class="action" type="button" id="hint" hidden>Hint</button>
+        <button class="action" type="button" id="reveal" hidden>Reveal</button>
+        <button class="action primary" type="button" id="submit" disabled hidden>Submit</button>
+        <button class="action primary" type="button" id="advance" hidden></button>
+      </div>
+    </section>
+
+    <section id="results" aria-labelledby="results-heading" hidden>
+      <h2 class="results-heading" id="results-heading" tabindex="-1"></h2>
+      <div class="summary">
+        <p>Score <strong id="final-score"></strong></p>
+        <p>Solved <strong id="final-solved"></strong></p>
+        <p>Best streak <strong id="final-streak"></strong></p>
+        <p>Personal best <strong id="personal-best"></strong></p>
+      </div>
+      <p id="new-best" hidden>New personal best</p>
+      <div class="detail" tabindex="0" role="region" aria-label="Puzzle results">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Answer pair</th>
+              <th scope="col">Result</th>
+              <th scope="col">Tries</th>
+              <th scope="col">Hint</th>
+              <th scope="col">Bonus</th>
+              <th scope="col">Points</th>
+            </tr>
+          </thead>
+          <tbody id="result-rows"></tbody>
+        </table>
+      </div>
+      <button class="action primary" type="button" id="play-again">Play again</button>
+    </section>
+  </main>
+
+  <dialog id="reveal-dialog" aria-labelledby="reveal-title">
+    <h2 id="reveal-title">Show the answer for 0 points?</h2>
+    <div class="actions">
+      <button class="action" type="button" id="keep-playing" autofocus>Keep playing</button>
+      <button class="action primary" type="button" id="show-answer">Show answer</button>
+    </div>
+  </dialog>
+
+  <span id="hint-description" hidden>Hint</span>
+  <div class="sr-only" id="announcement" role="status" aria-atomic="true"></div>
+
+  <script>
+    "use strict";
+
+    const puzzles = [
+      {
+        id: "T0", difficulty: "practice", left: "COAST", right: "CAT",
+        sentence: "Before the show, the ___ put on a ___.",
+        answers: [["CAST", "COAT"]]
+      },
+      {
+        id: "E1", difficulty: "easy", left: "CHAIR", right: "OLD",
+        sentence: "My ___ was still wet when I stepped out into the ___.",
+        answers: [["HAIR", "COLD"]]
+      },
+      {
+        id: "E2", difficulty: "easy", left: "PLATE", right: "EAR",
+        sentence: "I was running ___, so I grabbed a ___ for breakfast.",
+        answers: [["LATE", "PEAR"]]
+      },
+      {
+        id: "E3", difficulty: "easy", left: "FLEET", right: "AMP",
+        sentence: "I could barely see my ___ until I switched on the ___.",
+        answers: [["FEET", "LAMP"]]
+      },
+      {
+        id: "M1", difficulty: "medium", left: "STONE", right: "TAR",
+        sentence: "The critic praised the ___ of the film and its leading ___.",
+        answers: [["TONE", "STAR"]]
+      },
+      {
+        id: "M2", difficulty: "medium", left: "BREAD", right: "OAT",
+        sentence: "Can you ___ the name painted on that ___?",
+        answers: [["READ", "BOAT"]]
+      },
+      {
+        id: "M3", difficulty: "medium", left: "SHELL", right: "AT",
+        sentence: "How much could I ___ this old ___ for?",
+        answers: [["SELL", "HAT"]]
+      },
+      {
+        id: "M4", difficulty: "medium", left: "FEED", right: "HAT",
+        sentence: "We ___ the hikers before sending them back out into the ___.",
+        answers: [["FED", "HEAT"]]
+      },
+      {
+        id: "H1", difficulty: "hard", left: "PLANE", right: "AGE",
+        sentence: "I found the house on the wrong ___ because I'd copied the wrong ___ of the map.",
+        answers: [["LANE", "PAGE"]]
+      },
+      {
+        id: "H2", difficulty: "hard", left: "TRAIN", right: "EAR",
+        sentence: "In the ___, nobody noticed the ___ on my cheek.",
+        answers: [["RAIN", "TEAR"]]
+      },
+      {
+        id: "H3", difficulty: "hard", left: "SCARE", right: "TOP",
+        sentence: "If you ___ about the ending, ___ reading here.",
+        answers: [["CARE", "STOP"]]
+      },
+      {
+        id: "H4", difficulty: "hard", left: "BELLS", right: "EAT",
+        sentence: "When the ___ rang, I went back to my ___.",
+        answers: [["BELL", "SEAT"]]
+      }
+    ];
+
+    const puzzlesById = new Map(puzzles.map(puzzle => [puzzle.id, puzzle]));
+
+    // In-memory difficulty decks.
+    const roundPattern = ["easy", "medium", "medium", "hard", "hard"];
+    const decks = { easy: [], medium: [], hard: [] };
+
+    function shuffledIds(difficulty) {
+      const ids = puzzles.filter(puzzle => puzzle.difficulty === difficulty).map(puzzle => puzzle.id);
+      for (let i = ids.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+      }
+      return ids;
+    }
+
+    function dealRound() {
+      return roundPattern.map(difficulty => {
+        if (decks[difficulty].length === 0) {
+          decks[difficulty] = shuffledIds(difficulty);
+        }
+        return puzzlesById.get(decks[difficulty].shift());
+      });
+    }
+
+    // Moves and scoring.
+    const maxTries = 3;
+    const perfectScore = 570;
+    const practiceInstruction = "Move one letter from the left word into the right. Fill both blanks.";
+    const resultLabels = { solved: "Solved", failed: "Failed in 3 tries", reveal: "Reveal" };
+    let personalBest = null;
+    let round = null;
+    let current;
+
+    function makeMove(puzzle, tile, gap) {
+      const letter = puzzle.left[tile];
+      const left = puzzle.left.slice(0, tile) + puzzle.left.slice(tile + 1);
+      const right = puzzle.right.slice(0, gap) + letter + puzzle.right.slice(gap);
+      return { tile, gap, letter, left, right };
+    }
+
+    function pairKey(left, right) {
+      return left.toUpperCase() + "/" + right.toUpperCase();
+    }
+
+    function answerMoves(puzzle, answerKeys) {
+      const moves = [];
+      for (let tile = 0; tile < puzzle.left.length; tile++) {
+        for (let gap = 0; gap <= puzzle.right.length; gap++) {
+          const move = makeMove(puzzle, tile, gap);
+          if (answerKeys.has(pairKey(move.left, move.right))) {
+            moves.push(move);
+          }
+        }
+      }
+      return moves;
+    }
+
+    function clearSelection() {
+      current.tile = null;
+      current.gap = null;
+    }
+
+    function remainingTries() {
+      const remaining = maxTries - current.tried.size;
+      return remaining + (remaining === 1 ? " try left" : " tries left");
+    }
+
+    function finishPuzzle(outcome, move) {
+      if (current.result) return;
+      const source = outcome === "solved" ? leftTiles[move.tile] : null;
+      const result = {
+        outcome, move, tries: current.tried.size, hint: current.hint, bonus: 0, points: 0
+      };
+      current.result = result;
+
+      if (!current.practice) {
+        if (outcome === "solved") {
+          if (!result.hint && result.tries === 1) {
+            round.streak++;
+            round.bestStreak = Math.max(round.bestStreak, round.streak);
+            result.bonus = Math.min(round.streak - 1, 2) * 10;
+          }
+          result.points = 100 - 25 * (result.tries - 1) - 40 * Number(result.hint) + result.bonus;
+        } else {
+          round.streak = 0;
+        }
+
+        round.score += result.points;
+        round.results.push(result);
+        if (round.results.length === round.puzzles.length) {
+          round.newBest = personalBest !== null && round.score > personalBest;
+          personalBest = Math.max(personalBest ?? 0, round.score);
+        }
+      }
+
+      renderPuzzle();
+      showResolution(result);
+      advanceButton.focus();
+      if (source) flyLetter(source, rightGaps.get(move.gap), move.letter);
+    }
+
+    // Game view.
+    const byId = id => document.getElementById(id);
+    const game = byId("game");
+    const results = byId("results");
+    const sentence = byId("sentence");
+    const leftBoard = byId("left-board");
+    const rightBoard = byId("right-board");
+    const feedback = byId("feedback");
+    const announcement = byId("announcement");
+    const skipButton = byId("skip-practice");
+    const hintButton = byId("hint");
+    const revealButton = byId("reveal");
+    const submitButton = byId("submit");
+    const advanceButton = byId("advance");
+    const revealDialog = byId("reveal-dialog");
+    const keepPlaying = byId("keep-playing");
+    let leftTiles = [];
+    let rightGaps = new Map();
+    let activeFlight = null;
+
+    function showPuzzle(puzzle, focusLeft = true) {
+      stopFlight();
+      const answerKeys = new Set(puzzle.answers.map(([left, right]) => pairKey(left, right)));
+      current = {
+        puzzle,
+        practice: puzzle.difficulty === "practice",
+        answerKeys,
+        moves: answerMoves(puzzle, answerKeys),
+        tile: null,
+        gap: null,
+        hint: false,
+        tried: new Set(),
+        result: null
+      };
+
+      results.hidden = true;
+      game.hidden = false;
+      buildBoards();
+      renderPuzzle();
+      setFeedback(current.practice ? practiceInstruction : "");
+      if (focusLeft) leftTiles[0].focus();
+    }
+
+    function buildBoards() {
+      const { puzzle, practice, moves } = current;
+      leftTiles = Array.from(puzzle.left, (letter, index) => {
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "tile";
+        tile.textContent = letter;
+        tile.setAttribute("aria-label", `Take ${letter}, letter ${index + 1} of ${puzzle.left.length}`);
+        tile.addEventListener("click", () => selectTile(index));
+        return tile;
+      });
+      leftBoard.replaceChildren(...leftTiles);
+
+      rightGaps = new Map();
+      rightBoard.replaceChildren();
+      for (let i = 0; i <= puzzle.right.length; i++) {
+        if (!practice || i === moves[0].gap) {
+          const gap = document.createElement("button");
+          gap.type = "button";
+          gap.className = "gap";
+          gap.setAttribute("aria-label", gapLabel(puzzle.right, i));
+          const symbol = document.createElement("span");
+          symbol.setAttribute("aria-hidden", "true");
+          gap.append(symbol);
+          gap.addEventListener("click", () => selectGap(i));
+          rightGaps.set(i, gap);
+          rightBoard.append(gap);
+        }
+        if (i < puzzle.right.length) {
+          const letter = document.createElement("span");
+          letter.className = "right-letter";
+          letter.textContent = puzzle.right[i];
+          rightBoard.append(letter);
+        }
+      }
+    }
+
+    function gapLabel(word, index) {
+      if (index === 0) return "Insert before " + word[0];
+      if (index === word.length) return "Insert after " + word[index - 1];
+      return `Insert between ${word[index - 1]} and ${word[index]}`;
+    }
+
+    function renderPuzzle() {
+      const { puzzle, practice, tile, gap, hint, moves, result } = current;
+      const locked = result !== null;
+      const hasTile = tile !== null;
+      const hasGap = gap !== null;
+      const move = locked ? result.move : hasTile ? makeMove(puzzle, tile, gap ?? 0) : null;
+      const markedTiles = new Set(hint || practice ? moves.map(answer => answer.tile) : []);
+
+      byId("puzzle-count").textContent = practice ? "Practice" : `Puzzle ${round.index + 1}/${round.puzzles.length}`;
+      byId("totals").hidden = practice;
+      if (!practice) {
+        byId("score").textContent = "Score " + round.score;
+        byId("tries-left").textContent = remainingTries();
+      }
+
+      const [before, between, after] = puzzle.sentence.split("___");
+      const leftBlank = makeBlank(move?.left, locked);
+      const rightBlank = makeBlank(locked || hasGap ? move.right : null, locked, locked ? move.gap : null);
+      sentence.replaceChildren(before, leftBlank, between, rightBlank, after);
+
+      leftTiles.forEach((button, index) => {
+        const marked = markedTiles.has(index);
+        const isSolution = locked && result.move.tile === index;
+        button.disabled = locked || (practice && !marked);
+        button.setAttribute("aria-pressed", String(!locked && tile === index));
+        button.classList.toggle("hint", !locked && marked);
+        button.classList.toggle("moved", isSolution || marked);
+        button.classList.toggle("solution", isSolution);
+        if (!locked && marked) {
+          button.setAttribute("aria-describedby", "hint-description");
+        } else {
+          button.removeAttribute("aria-describedby");
+        }
+      });
+
+      for (const [index, button] of rightGaps) {
+        const shown = locked || hasTile;
+        const selected = !locked && gap === index;
+        const isSolution = locked && result.move.gap === index;
+        button.disabled = locked || !shown;
+        button.setAttribute("aria-hidden", String(!shown || (locked && !isSolution)));
+        button.setAttribute("aria-pressed", String(selected));
+        button.classList.toggle("solution", isSolution);
+        const symbol = button.firstElementChild;
+        symbol.className = isSolution ? "moved" : selected ? "" : "gap-icon";
+        symbol.textContent = selected || isSolution ? move.letter : "+";
+        if (isSolution) button.setAttribute("aria-label", `Moved ${move.letter}. ${gapLabel(puzzle.right, index)}.`);
+      }
+
+      skipButton.hidden = !practice || locked;
+      hintButton.hidden = practice || locked;
+      hintButton.disabled = hint;
+      revealButton.hidden = practice || locked;
+      submitButton.hidden = practice || locked;
+      submitButton.disabled = locked || !hasGap;
+      advanceButton.hidden = !locked;
+      if (locked) {
+        advanceButton.textContent = practice ? "Start round" : round.index === round.puzzles.length - 1 ? "Results" : "Next";
+      }
+    }
+
+    function makeBlank(word, locked, movedIndex = null) {
+      const blank = document.createElement("span");
+      blank.className = "blank";
+      blank.classList.toggle("complete", locked);
+      if (!word) {
+        blank.classList.add("unfilled");
+        const label = document.createElement("span");
+        label.className = "sr-only";
+        label.textContent = "blank";
+        blank.append(label);
+      } else if (movedIndex === null) {
+        blank.textContent = word;
+      } else {
+        const moved = document.createElement("span");
+        moved.className = "moved";
+        moved.textContent = word[movedIndex];
+        blank.append(word.slice(0, movedIndex), moved, word.slice(movedIndex + 1));
+      }
+      return blank;
+    }
+
+    function setFeedback(message, isError = false) {
+      feedback.textContent = message;
+      feedback.classList.toggle("error", isError);
+      announcement.textContent = isError ? message : "";
+    }
+
+    function showResolution(result) {
+      const { puzzle, practice } = current;
+      const { move, outcome, points } = result;
+      const details = [`${puzzle.left} + ${puzzle.right}`, `Moved ${move.letter}`];
+      if (!practice) details.push(`${points} points`);
+      const title = document.createElement("p");
+      const label = document.createElement("strong");
+      label.className = outcome === "solved" ? "solved" : outcome === "failed" ? "error" : "";
+      label.textContent = resultLabels[outcome];
+      title.append(label);
+      const description = document.createElement("p");
+      description.textContent = details.join(" · ");
+      feedback.classList.remove("error");
+      feedback.replaceChildren(title, description);
+      const completed = puzzle.sentence.replace("___", move.left).replace("___", move.right);
+      announcement.textContent = `${label.textContent}. ${completed} ${details.join(". ")}.`;
+    }
+
+    function showResults() {
+      stopFlight();
+      const solved = round.results.filter(result => result.outcome === "solved").length;
+      const total = round.puzzles.length;
+      const heading = byId("results-heading");
+      heading.textContent = solved === total ? "Round cleared" : "Round complete";
+      byId("final-score").textContent = round.score + "/" + perfectScore;
+      byId("final-solved").textContent = solved + "/" + total;
+      byId("final-streak").textContent = round.bestStreak;
+      byId("personal-best").textContent = personalBest + "/" + perfectScore;
+      byId("new-best").hidden = !round.newBest;
+      byId("result-rows").replaceChildren(...round.results.map((result, index) => {
+        const row = document.createElement("tr");
+        const number = document.createElement("th");
+        number.scope = "row";
+        number.textContent = index + 1;
+        row.append(number);
+        const values = [
+          result.move.left + " / " + result.move.right,
+          resultLabels[result.outcome],
+          result.tries,
+          result.hint ? "Yes" : "No",
+          result.bonus > 0 ? "+" + result.bonus : 0,
+          result.points
+        ];
+        for (const value of values) row.insertCell().textContent = value;
+        return row;
+      }));
+      game.hidden = true;
+      results.hidden = false;
+      heading.focus();
+    }
+
+    function stopFlight() {
+      if (!activeFlight) return;
+      activeFlight.animation.cancel();
+      activeFlight.cleanUp();
+    }
+
+    function flyLetter(source, destination, letter) {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const from = source.getBoundingClientRect();
+      const to = destination.getBoundingClientRect();
+      const copy = document.createElement("span");
+      copy.className = "flight";
+      copy.setAttribute("aria-hidden", "true");
+      copy.textContent = letter;
+      copy.style.left = from.left + "px";
+      copy.style.top = from.top + "px";
+      copy.style.width = from.width + "px";
+      document.body.append(copy);
+      destination.classList.add("flying");
+      const flight = copy.animate(
+        [{ transform: "translate(0, 0)" }, { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px)` }],
+        { duration: 240, easing: "ease-out" }
+      );
+      const cleanUp = () => {
+        copy.remove();
+        destination.classList.remove("flying");
+        if (activeFlight?.animation === flight) activeFlight = null;
+      };
+      activeFlight = { animation: flight, cleanUp };
+      flight.onfinish = cleanUp;
+      flight.oncancel = cleanUp;
+    }
+
+    // Input and transitions.
+    function startRound() {
+      if (!current.practice && results.hidden) return;
+      round = { puzzles: dealRound(), index: 0, score: 0, streak: 0, bestStreak: 0, newBest: false, results: [] };
+      showPuzzle(round.puzzles[0]);
+    }
+
+    function selectTile(index) {
+      if (current.result || current.tile === index) return;
+      current.tile = index;
+      current.gap = null;
+      if (!current.practice) setFeedback("");
+      renderPuzzle();
+      rightGaps.values().next().value.focus();
+    }
+
+    function selectGap(index) {
+      if (current.result || current.tile === null) return;
+      current.gap = index;
+      if (current.practice) {
+        finishPuzzle("solved", makeMove(current.puzzle, current.tile, index));
+        return;
+      }
+      setFeedback("");
+      renderPuzzle();
+    }
+
+    submitButton.addEventListener("click", () => {
+      if (current.result || current.tile === null || current.gap === null) return;
+      const move = makeMove(current.puzzle, current.tile, current.gap);
+      const key = pairKey(move.left, move.right);
+      if (current.tried.has(key)) {
+        setFeedback("Already tried. Choose another pair.", true);
+        return;
+      }
+      current.tried.add(key);
+      if (current.answerKeys.has(key)) {
+        finishPuzzle("solved", move);
+        return;
+      }
+
+      round.streak = 0;
+      if (current.tried.size === maxTries) {
+        finishPuzzle("failed", current.moves[0]);
+        return;
+      }
+      clearSelection();
+      renderPuzzle();
+      setFeedback(`That pair doesn't complete the sentence. ${remainingTries()}.`, true);
+      leftTiles[0].focus();
+    });
+
+    hintButton.addEventListener("click", () => {
+      if (current.result || current.hint) return;
+      current.hint = true;
+      round.streak = 0;
+      clearSelection();
+      setFeedback("");
+      renderPuzzle();
+      leftTiles[current.moves[0].tile].focus();
+    });
+
+    revealButton.addEventListener("click", () => {
+      revealDialog.showModal();
+      keepPlaying.focus();
+    });
+
+    function cancelReveal() {
+      revealDialog.close();
+      revealButton.focus();
+    }
+
+    keepPlaying.addEventListener("click", cancelReveal);
+    revealDialog.addEventListener("cancel", event => {
+      event.preventDefault();
+      cancelReveal();
+    });
+    byId("show-answer").addEventListener("click", () => {
+      revealDialog.close();
+      finishPuzzle("reveal", current.moves[0]);
+    });
+
+    advanceButton.addEventListener("click", event => {
+      if (!current.result || event.detail > 1) return;
+      if (current.practice) {
+        startRound();
+      } else if (round.index === round.puzzles.length - 1) {
+        showResults();
+      } else {
+        round.index++;
+        showPuzzle(round.puzzles[round.index]);
+      }
+    });
+
+    document.addEventListener("keydown", event => {
+      if (event.repeat && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement) {
+        event.preventDefault();
+      }
+    });
+
+    skipButton.addEventListener("click", startRound);
+    byId("play-again").addEventListener("click", startRound);
+    showPuzzle(puzzlesById.get("T0"), false);
+  </script>
+</body>
+</html>
