@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
@@ -13,6 +13,15 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 
+if (!statSync(join(sourceDirectory, 'game'), { throwIfNoEntry: false })?.isDirectory()) {
+  console.error('Missing required game/ directory beside main.ts.');
+  process.exit(1);
+}
+if (!statSync(join(sourceDirectory, 'game', 'index.html'), { throwIfNoEntry: false })?.isFile()) {
+  console.error('Missing required game/index.html file beside main.ts.');
+  process.exit(1);
+}
+
 mkdirSync(outputDirectory, { recursive: true });
 cpSync(join(sourceDirectory, 'game'), join(outputDirectory, 'game'), { recursive: true });
 
@@ -26,6 +35,7 @@ if (existsSync(sourceScreenshots)) {
 try {
   const dossier = buildDossier(outputDirectory, caps);
   writeFileSync(join(outputDirectory, 'dossier.json'), dossier);
+  console.log(`Output directory: ${outputDirectory} | dossier.json: ${dossier.byteLength} bytes`);
 } catch (error) {
   if (!(error instanceof DossierError)) throw error;
   console.error(`${error.name}: ${error.message}`);
