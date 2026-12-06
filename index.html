@@ -146,7 +146,7 @@
       border-radius: .5rem;
     }
 
-    .right-letter { width: 1.65rem; }
+    .right-letter { flex: 0 1 1.65rem; }
 
     .gap:not([aria-pressed="true"]):not(.solution) {
       color: var(--primary);
@@ -193,7 +193,6 @@
 
     .tile.solution { background: var(--board); }
     .tile:disabled, .gap:disabled { opacity: 1; }
-    .gap.flying span { visibility: hidden; }
 
     .feedback {
       min-height: 3.25rem;
@@ -236,13 +235,10 @@
     #submit, #advance { margin-inline-start: auto; }
 
     .flight {
-      position: fixed;
+      position: absolute;
       z-index: 1;
       pointer-events: none;
       color: var(--correct);
-      background: var(--board);
-      border: 1px solid currentColor;
-      border-radius: .5rem;
     }
 
     dialog {
@@ -325,6 +321,10 @@
     @media (prefers-reduced-motion: reduce) {
       .flight { display: none; }
     }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .flying span { visibility: hidden; }
+    }
   </style>
 </head>
 <body>
@@ -353,7 +353,7 @@
         </section>
       </div>
 
-      <div class="feedback" id="feedback"></div>
+      <div class="feedback" id="feedback" aria-live="polite" aria-atomic="true"></div>
 
       <div class="actions">
         <button class="action" type="button" id="skip-practice">Skip practice</button>
@@ -402,7 +402,6 @@
   </dialog>
 
   <span id="hint-description" hidden>Hint</span>
-  <div class="sr-only" id="announcement" role="status" aria-atomic="true"></div>
 
   <script>
     "use strict";
@@ -627,7 +626,6 @@
     const leftBoard = byId("left-board");
     const rightBoard = byId("right-board");
     const feedback = byId("feedback");
-    const announcement = byId("announcement");
     const skipButton = byId("skip-practice");
     const hintButton = byId("hint");
     const revealButton = byId("reveal");
@@ -635,6 +633,7 @@
     const advanceButton = byId("advance");
     const revealDialog = byId("reveal-dialog");
     const keepPlaying = byId("keep-playing");
+    const showAnswer = byId("show-answer");
     let leftTiles = [];
     let rightGaps = new Map();
     let activeFlight = null;
@@ -668,7 +667,9 @@
         const tile = document.createElement("button");
         tile.type = "button";
         tile.className = "tile";
-        tile.textContent = letter;
+        const symbol = document.createElement("span");
+        symbol.textContent = letter;
+        tile.append(symbol);
         tile.setAttribute("aria-label", `Take ${letter}, letter ${index + 1} of ${puzzle.left.length}`);
         tile.addEventListener("click", () => selectTile(index));
         return tile;
@@ -708,6 +709,7 @@
     function renderPuzzle() {
       const { puzzle, practice, tile, gap, hint, moves, result } = current;
       const locked = result !== null;
+      const underlineMove = locked && result.outcome !== "solved";
       const hasTile = tile !== null;
       const hasGap = gap !== null;
       const move = locked ? result.move : hasTile ? makeMove(puzzle, tile, gap ?? 0) : null;
@@ -722,7 +724,7 @@
 
       const [before, between, after] = puzzle.sentence.split("___");
       const leftBlank = makeBlank(move?.left, locked);
-      const rightBlank = makeBlank(locked || hasGap ? move.right : null, locked, locked ? move.gap : null);
+      const rightBlank = makeBlank(locked || hasGap ? move.right : null, locked, underlineMove ? move.gap : null);
       sentence.replaceChildren(before, leftBlank, between, rightBlank, after);
 
       leftTiles.forEach((button, index) => {
@@ -731,7 +733,7 @@
         button.disabled = locked || (practice && !marked);
         button.setAttribute("aria-pressed", String(!locked && tile === index));
         button.classList.toggle("hint", !locked && marked);
-        button.classList.toggle("moved", isSolution || marked);
+        button.classList.toggle("moved", locked ? underlineMove && isSolution : marked);
         button.classList.toggle("solution", isSolution);
         if (!locked && marked) {
           button.setAttribute("aria-describedby", "hint-description");
@@ -749,9 +751,10 @@
         button.setAttribute("aria-pressed", String(selected));
         button.classList.toggle("solution", isSolution);
         const symbol = button.firstElementChild;
-        symbol.className = isSolution ? "moved" : selected ? "" : "gap-icon";
+        symbol.classList.toggle("moved", isSolution && underlineMove);
+        symbol.classList.toggle("gap-icon", !isSolution && !selected);
         symbol.textContent = selected || isSolution ? move.letter : "+";
-        if (isSolution) button.setAttribute("aria-label", `Moved ${move.letter}. ${gapLabel(puzzle.right, index)}.`);
+        if (isSolution) button.setAttribute("aria-description", `Moved ${move.letter}`);
       }
 
       skipButton.hidden = !practice || locked;
@@ -790,7 +793,6 @@
     function setFeedback(message, isError = false) {
       feedback.textContent = message;
       feedback.classList.toggle("error", isError);
-      announcement.textContent = isError ? message : "";
     }
 
     function showResolution(result) {
@@ -805,10 +807,11 @@
       title.append(label);
       const description = document.createElement("p");
       description.textContent = details.join(" · ");
+      const completed = document.createElement("p");
+      completed.className = "sr-only";
+      completed.textContent = puzzle.sentence.replace("___", move.left).replace("___", move.right);
       feedback.classList.remove("error");
-      feedback.replaceChildren(title, description);
-      const completed = puzzle.sentence.replace("___", move.left).replace("___", move.right);
-      announcement.textContent = `${label.textContent}. ${completed} ${details.join(". ")}.`;
+      feedback.replaceChildren(title, description, completed);
     }
 
     function showResults() {
@@ -854,21 +857,25 @@
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const from = source.getBoundingClientRect();
       const to = destination.getBoundingClientRect();
+      const deltaX = to.left + to.width / 2 - (from.left + from.width / 2);
+      const deltaY = to.top + to.height / 2 - (from.top + from.height / 2);
       const copy = document.createElement("span");
       copy.className = "flight";
       copy.setAttribute("aria-hidden", "true");
       copy.textContent = letter;
-      copy.style.left = from.left + "px";
-      copy.style.top = from.top + "px";
+      copy.style.left = from.left + window.scrollX + "px";
+      copy.style.top = from.top + window.scrollY + "px";
       copy.style.width = from.width + "px";
       document.body.append(copy);
+      source.classList.add("flying");
       destination.classList.add("flying");
       const flight = copy.animate(
-        [{ transform: "translate(0, 0)" }, { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px)` }],
+        [{ transform: "translate(0, 0)" }, { transform: `translate(${deltaX}px, ${deltaY}px)` }],
         { duration: 240, easing: "ease-out" }
       );
       const cleanUp = () => {
         copy.remove();
+        source.classList.remove("flying");
         destination.classList.remove("flying");
         if (activeFlight?.animation === flight) activeFlight = null;
       };
@@ -885,11 +892,13 @@
     }
 
     function selectTile(index) {
-      if (current.result || current.tile === index) return;
-      current.tile = index;
-      current.gap = null;
-      if (!current.practice) setFeedback("");
-      renderPuzzle();
+      if (current.result) return;
+      if (current.tile !== index) {
+        current.tile = index;
+        current.gap = null;
+        if (!current.practice) setFeedback("");
+        renderPuzzle();
+      }
       rightGaps.values().next().value.focus();
     }
 
@@ -910,6 +919,7 @@
       const key = pairKey(move.left, move.right);
       if (current.tried.has(key)) {
         setFeedback("Already tried. Choose another pair.", true);
+        leftTiles[0].focus();
         return;
       }
       current.tried.add(key);
@@ -941,21 +951,29 @@
 
     revealButton.addEventListener("click", () => {
       revealDialog.showModal();
-      keepPlaying.focus();
     });
 
-    function cancelReveal() {
+    function closeReveal() {
       revealDialog.close();
       revealButton.focus();
     }
 
-    keepPlaying.addEventListener("click", cancelReveal);
+    revealDialog.addEventListener("keydown", event => {
+      if (event.key !== "Tab") return;
+      const first = event.shiftKey ? showAnswer : keepPlaying;
+      const last = event.shiftKey ? keepPlaying : showAnswer;
+      if (document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+    keepPlaying.addEventListener("click", closeReveal);
     revealDialog.addEventListener("cancel", event => {
       event.preventDefault();
-      cancelReveal();
+      closeReveal();
     });
-    byId("show-answer").addEventListener("click", () => {
-      revealDialog.close();
+    showAnswer.addEventListener("click", () => {
+      closeReveal();
       finishPuzzle("reveal", current.moves[0]);
     });
 
