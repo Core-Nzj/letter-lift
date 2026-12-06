@@ -471,10 +471,50 @@
     ];
 
     const puzzlesById = new Map(puzzles.map(puzzle => [puzzle.id, puzzle]));
+    const perfectScore = 570;
 
-    // In-memory difficulty decks.
+    // Difficulty decks and persistent progress.
+    const storageKey = "letterLift.v3";
+    const storageVersion = 3;
     const roundPattern = ["easy", "medium", "medium", "hard", "hard"];
-    const decks = { easy: [], medium: [], hard: [] };
+    const progress = loadProgress();
+
+    function loadProgress() {
+      let saved = null;
+      try {
+        saved = JSON.parse(localStorage.getItem(storageKey));
+      } catch {
+        // Unavailable storage and invalid JSON both start a fresh session.
+      }
+
+      const data = saved?.version === storageVersion ? saved : null;
+      const best = data?.personalBest;
+      return {
+        version: storageVersion,
+        personalBest: Number.isInteger(best) && best >= 0 && best <= perfectScore ? best : null,
+        decks: {
+          easy: loadDeck(data?.decks?.easy, "easy"),
+          medium: loadDeck(data?.decks?.medium, "medium"),
+          hard: loadDeck(data?.decks?.hard, "hard")
+        }
+      };
+    }
+
+    function loadDeck(ids, difficulty) {
+      if (Array.isArray(ids) && new Set(ids).size === ids.length &&
+          ids.every(id => puzzlesById.get(id)?.difficulty === difficulty)) {
+        return ids;
+      }
+      return shuffledIds(difficulty);
+    }
+
+    function saveProgress() {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(progress));
+      } catch {
+        // Continue with the progress already held in memory.
+      }
+    }
 
     function shuffledIds(difficulty) {
       const ids = puzzles.filter(puzzle => puzzle.difficulty === difficulty).map(puzzle => puzzle.id);
@@ -486,20 +526,26 @@
     }
 
     function dealRound() {
-      return roundPattern.map(difficulty => {
+      const { decks } = progress;
+      const dealtIds = new Set();
+      const roundPuzzles = roundPattern.map(difficulty => {
         if (decks[difficulty].length === 0) {
-          decks[difficulty] = shuffledIds(difficulty);
+          const ids = shuffledIds(difficulty);
+          decks[difficulty] = ids.filter(id => !dealtIds.has(id))
+            .concat(ids.filter(id => dealtIds.has(id)));
         }
-        return puzzlesById.get(decks[difficulty].shift());
+        const id = decks[difficulty].shift();
+        dealtIds.add(id);
+        return puzzlesById.get(id);
       });
+      saveProgress();
+      return roundPuzzles;
     }
 
     // Moves and scoring.
     const maxTries = 3;
-    const perfectScore = 570;
     const practiceInstruction = "Move one letter from the left word into the right. Fill both blanks.";
     const resultLabels = { solved: "Solved", failed: "Failed in 3 tries", reveal: "Reveal" };
-    let personalBest = null;
     let round = null;
     let current;
 
@@ -560,8 +606,10 @@
         round.score += result.points;
         round.results.push(result);
         if (round.results.length === round.puzzles.length) {
-          round.newBest = personalBest !== null && round.score > personalBest;
-          personalBest = Math.max(personalBest ?? 0, round.score);
+          const previousBest = progress.personalBest;
+          round.newBest = previousBest !== null && round.score > previousBest;
+          progress.personalBest = Math.max(previousBest ?? 0, round.score);
+          saveProgress();
         }
       }
 
@@ -772,7 +820,7 @@
       byId("final-score").textContent = round.score + "/" + perfectScore;
       byId("final-solved").textContent = solved + "/" + total;
       byId("final-streak").textContent = round.bestStreak;
-      byId("personal-best").textContent = personalBest + "/" + perfectScore;
+      byId("personal-best").textContent = progress.personalBest + "/" + perfectScore;
       byId("new-best").hidden = !round.newBest;
       byId("result-rows").replaceChildren(...round.results.map((result, index) => {
         const row = document.createElement("tr");
